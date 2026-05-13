@@ -1,0 +1,16 @@
+# ─── SUMMUM Convertisseur — Configuration Apache ──────────────────
+Options -Indexes
+
+# Protéger config.php
+<Files "config.php">
+    Order allow,deny
+    Deny from all
+</Files>
+
+# Page par défaut
+DirectoryIndex index.php
+
+# Forcer HTTPS (décommenter après activation du SSL sur Hostinger)
+# RewriteEngine On
+# RewriteCond %{HTTPS} off
+# RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
