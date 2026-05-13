@@ -590,6 +590,29 @@ if (!isset($_SESSION['summum_auth']) || $_SESSION['summum_auth'] !== true) {
             text-overflow: ellipsis;
         }
 
+        .thumb-group {
+            grid-column: 1 / -1;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 8px 0 4px;
+            font-size: 12.5px;
+            font-weight: 500;
+            color: var(--c-primary);
+        }
+        .thumb-group:not(:first-child) { margin-top: 12px; border-top: 1px solid var(--c-border); padding-top: 20px; }
+        .thumb-group-icon { color: var(--c-accent); flex-shrink: 0; }
+        .thumb-group-pages {
+            margin-left: auto;
+            font-size: 11px;
+            font-weight: 400;
+            color: var(--c-muted);
+            background: var(--c-bg);
+            border: 1px solid var(--c-border);
+            border-radius: 20px;
+            padding: 2px 10px;
+        }
+
         /* ─── Error Toast ───────────────────────────────────────── */
         #toast {
             position: fixed;
@@ -702,8 +725,8 @@ if (!isset($_SESSION['summum_auth']) || $_SESSION['summum_auth'] !== true) {
                             <path d="M20.39 18.39A5 5 0 0 0 18 9h-1.26A8 8 0 1 0 3 16.3"/>
                         </svg>
 
-                        <p class="drop-title">Glissez votre PDF ici</p>
-                        <p class="drop-sub">Toutes tailles · Toutes pages converties automatiquement</p>
+                        <p class="drop-title">Glissez vos PDFs ici</p>
+                        <p class="drop-sub">Un ou plusieurs fichiers · Toutes pages converties automatiquement</p>
 
                         <div class="drop-divider">ou</div>
 
@@ -721,7 +744,7 @@ if (!isset($_SESSION['summum_auth']) || $_SESSION['summum_auth'] !== true) {
                         </button>
 
                         <p class="drop-hint">
-                            <span>PDF</span> uniquement · Traitement local, fichier non envoyé au serveur
+                            <span>PDF</span> uniquement · Sélection multiple autorisée · Traitement local
                         </p>
                     </div>
 
@@ -792,7 +815,7 @@ if (!isset($_SESSION['summum_auth']) || $_SESSION['summum_auth'] !== true) {
                                 aria-label="Convertir un autre fichier PDF"
                             >
                                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 .49-3.5"/></svg>
-                                Nouveau fichier
+                                Nouveau lot
                             </button>
                         </div>
                     </div>
@@ -815,7 +838,7 @@ if (!isset($_SESSION['summum_auth']) || $_SESSION['summum_auth'] !== true) {
     </footer>
 
     <!-- ─── Hidden file input ────────────────────────────────────── -->
-    <input type="file" id="file-input" accept=".pdf,application/pdf" aria-hidden="true">
+    <input type="file" id="file-input" accept=".pdf,application/pdf" multiple aria-hidden="true">
 
     <!-- ─── JavaScript ───────────────────────────────────────────── -->
     <script>
@@ -824,8 +847,8 @@ if (!isset($_SESSION['summum_auth']) || $_SESSION['summum_auth'] !== true) {
             'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
 
         // ── State ──────────────────────────────────────────────────
-        let pages = [];
-        let pdfName = '';
+        // allFiles: [{name, folderName, pages: [{number, blob, url, name}]}]
+        let allFiles = [];
         let toastTimer = null;
 
         // ── DOM refs ───────────────────────────────────────────────
@@ -859,75 +882,100 @@ if (!isset($_SESSION['summum_auth']) || $_SESSION['summum_auth'] !== true) {
         dropZone.addEventListener('drop', e => {
             e.preventDefault();
             dropZone.classList.remove('drag-over');
-            const file = e.dataTransfer.files[0];
-            if (file) processFile(file);
+            if (e.dataTransfer.files.length) processFiles(e.dataTransfer.files);
         });
 
         fileInput.addEventListener('change', e => {
-            if (e.target.files[0]) processFile(e.target.files[0]);
+            if (e.target.files.length) processFiles(e.target.files);
             fileInput.value = '';
         });
 
-        // Drag & drop sur toute la page (bonus UX)
         document.addEventListener('dragover', e => e.preventDefault());
         document.addEventListener('drop', e => {
             e.preventDefault();
             if (document.getElementById('state-idle').style.display !== 'none') {
-                const file = e.dataTransfer.files[0];
-                if (file) processFile(file);
+                if (e.dataTransfer.files.length) processFiles(e.dataTransfer.files);
             }
         });
 
-        // ── File Processor ─────────────────────────────────────────
-        async function processFile(file) {
-            if (!file.type.includes('pdf') && !file.name.toLowerCase().endsWith('.pdf')) {
-                showToast('Veuillez sélectionner un fichier PDF valide.', 'error');
-                return;
-            }
-            if (file.size > 200 * 1024 * 1024) {
-                showToast('Fichier trop volumineux (maximum 200 Mo).', 'error');
+        // ── Files Processor ────────────────────────────────────────
+        async function processFiles(fileList) {
+            const files = [...fileList].filter(f =>
+                f.type.includes('pdf') || f.name.toLowerCase().endsWith('.pdf')
+            );
+
+            if (files.length === 0) {
+                showToast('Veuillez sélectionner au moins un fichier PDF valide.', 'error');
                 return;
             }
 
-            pdfName = file.name
-                .replace(/\.pdf$/i, '')
-                .replace(/[^\w\s\-À-ÿ]/g, '')
-                .trim() || 'document';
+            const oversized = files.filter(f => f.size > 200 * 1024 * 1024);
+            if (oversized.length > 0) {
+                showToast(`"${oversized[0].name}" dépasse 200 Mo. Fichier ignoré.`, 'error');
+            }
 
-            document.getElementById('converting-filename').textContent = file.name;
+            const validFiles = files.filter(f => f.size <= 200 * 1024 * 1024);
+            if (validFiles.length === 0) return;
+
             setState('converting');
-            pages = [];
+            allFiles = [];
             document.getElementById('thumbnails').innerHTML = '';
 
-            try {
-                await convertPDF(file);
-                const n = pages.length;
-                document.getElementById('done-count').textContent =
-                    n + (n > 1 ? ' pages converties' : ' page convertie') +
-                    ' — prêtes pour les plateformes d\'annonces';
-                setState('done');
-            } catch (err) {
-                console.error('[SUMMUM Convertisseur]', err);
-                const msg = err.name === 'PasswordException'
-                    ? 'Ce PDF est protégé par un mot de passe. Déverrouillez-le d\'abord.'
-                    : 'Erreur lors de la conversion. Vérifiez le fichier et réessayez.';
-                showToast(msg, 'error');
-                setState('idle');
+            let totalPagesAll = 0;
+
+            for (let fi = 0; fi < validFiles.length; fi++) {
+                const file = validFiles[fi];
+                const folderName = file.name
+                    .replace(/\.pdf$/i, '')
+                    .replace(/[^\w\s\-À-ÿ]/g, '')
+                    .trim() || 'document';
+
+                document.getElementById('converting-filename').textContent =
+                    validFiles.length > 1
+                        ? `Fichier ${fi + 1} / ${validFiles.length} — ${file.name}`
+                        : file.name;
+
+                try {
+                    const fileEntry = { name: file.name, folderName, pages: [] };
+                    await convertPDF(file, folderName, fi, validFiles.length, fileEntry);
+                    allFiles.push(fileEntry);
+                    totalPagesAll += fileEntry.pages.length;
+                } catch (err) {
+                    console.error('[SUMMUM Convertisseur]', err);
+                    const msg = err.name === 'PasswordException'
+                        ? `"${file.name}" est protégé par un mot de passe — ignoré.`
+                        : `Erreur sur "${file.name}". Fichier ignoré.`;
+                    showToast(msg, 'error');
+                }
             }
+
+            if (allFiles.length === 0) { setState('idle'); return; }
+
+            const nFiles = allFiles.length;
+            const nPages = totalPagesAll;
+            document.getElementById('done-count').textContent =
+                (nFiles > 1 ? `${nFiles} fichiers` : `1 fichier`) +
+                ` · ${nPages} page${nPages > 1 ? 's' : ''} converties — prêtes pour les plateformes d'annonces`;
+            setState('done');
         }
 
         // ── Core Conversion ────────────────────────────────────────
-        async function convertPDF(file) {
+        async function convertPDF(file, folderName, fileIdx, totalFiles, fileEntry) {
             const buffer = await file.arrayBuffer();
             const pdf = await pdfjsLib.getDocument({ data: buffer }).promise;
-            const total = pdf.numPages;
+            const totalPages = pdf.numPages;
 
-            updateProgress(0, total);
+            // Ajouter le header de groupe dans la grille
+            addGroupHeader(folderName, totalPages);
 
-            for (let i = 1; i <= total; i++) {
+            for (let i = 1; i <= totalPages; i++) {
+                // Progression globale : (fichiers déjà finis + progression fichier en cours) / total fichiers
+                const globalPct = Math.round(
+                    ((fileIdx + (i / totalPages)) / totalFiles) * 100
+                );
+                updateProgress(globalPct, fileIdx + 1, totalFiles, i, totalPages);
+
                 const page = await pdf.getPage(i);
-
-                // 150 DPI (PDF default is 72 DPI)
                 const scale    = 150 / 72;
                 const viewport = page.getViewport({ scale });
 
@@ -943,13 +991,11 @@ if (!isset($_SESSION['summum_auth']) || $_SESSION['summum_auth'] !== true) {
 
                 const blob = await canvasToBlob(canvas, 'image/jpeg', 0.85);
                 const url  = URL.createObjectURL(blob);
-                const name = `${pdfName}-page-${String(i).padStart(2, '0')}.jpg`;
+                const name = `${folderName}-page-${String(i).padStart(2, '0')}.jpg`;
 
-                pages.push({ number: i, blob, url, name });
-                addThumbnail(i, total, url, name);
-                updateProgress(i, total);
+                fileEntry.pages.push({ number: i, blob, url, name });
+                addThumbnail(i, totalPages, url, name);
 
-                // Free canvas memory
                 canvas.width = 0;
                 canvas.height = 0;
             }
@@ -960,17 +1006,29 @@ if (!isset($_SESSION['summum_auth']) || $_SESSION['summum_auth'] !== true) {
         }
 
         // ── Progress ───────────────────────────────────────────────
-        function updateProgress(current, total) {
-            const pct = total > 0 ? Math.round((current / total) * 100) : 0;
-            progressBar.style.width = pct + '%';
-            progressRole.setAttribute('aria-valuenow', pct);
-            progressPct.textContent = pct + '%';
-            progressText.textContent = current === 0
-                ? 'Initialisation…'
-                : `Page ${current} sur ${total}`;
+        function updateProgress(globalPct, fileIdx, totalFiles, pageIdx, totalPages) {
+            progressBar.style.width = globalPct + '%';
+            progressRole.setAttribute('aria-valuenow', globalPct);
+            progressPct.textContent = globalPct + '%';
+            progressText.textContent = totalFiles > 1
+                ? `Fichier ${fileIdx}/${totalFiles} · Page ${pageIdx} sur ${totalPages}`
+                : `Page ${pageIdx} sur ${totalPages}`;
         }
 
         // ── Thumbnails ─────────────────────────────────────────────
+        function addGroupHeader(folderName, totalPages) {
+            if (allFiles.length === 0) return; // Ne pas afficher si un seul fichier
+            const grid = document.getElementById('thumbnails');
+            const header = document.createElement('div');
+            header.className = 'thumb-group';
+            header.innerHTML = `
+                <svg class="thumb-group-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+                ${folderName}
+                <span class="thumb-group-pages">${totalPages} page${totalPages > 1 ? 's' : ''}</span>
+            `;
+            grid.appendChild(header);
+        }
+
         function addThumbnail(num, total, url, name) {
             const grid = document.getElementById('thumbnails');
             const card = document.createElement('div');
@@ -989,7 +1047,7 @@ if (!isset($_SESSION['summum_auth']) || $_SESSION['summum_auth'] !== true) {
 
         // ── ZIP Download ───────────────────────────────────────────
         async function downloadZip() {
-            if (pages.length === 0) return;
+            if (allFiles.length === 0) return;
             const btn = document.getElementById('dl-btn');
             btn.disabled = true;
             btn.innerHTML = `
@@ -999,18 +1057,26 @@ if (!isset($_SESSION['summum_auth']) || $_SESSION['summum_auth'] !== true) {
 
             try {
                 const zip = new JSZip();
-                const folder = zip.folder(pdfName);
-                pages.forEach(p => folder.file(p.name, p.blob));
+                const multiFile = allFiles.length > 1;
+
+                allFiles.forEach(f => {
+                    const target = multiFile ? zip.folder(f.folderName) : zip;
+                    f.pages.forEach(p => target.file(p.name, p.blob));
+                });
 
                 const zipBlob = await zip.generateAsync({
                     type: 'blob',
                     compression: 'DEFLATE',
-                    compressionOptions: { level: 1 }  // JPEG already compressed
+                    compressionOptions: { level: 1 }
                 });
+
+                const zipName = multiFile
+                    ? `SUMMUM-JPEG-${allFiles.length}-fichiers.zip`
+                    : `${allFiles[0].folderName}-JPEG.zip`;
 
                 const link = document.createElement('a');
                 link.href = URL.createObjectURL(zipBlob);
-                link.download = `${pdfName}-JPEG.zip`;
+                link.download = zipName;
                 document.body.appendChild(link);
                 link.click();
                 document.body.removeChild(link);
@@ -1031,9 +1097,8 @@ if (!isset($_SESSION['summum_auth']) || $_SESSION['summum_auth'] !== true) {
 
         // ── Reset ──────────────────────────────────────────────────
         function resetApp() {
-            pages.forEach(p => URL.revokeObjectURL(p.url));
-            pages = [];
-            pdfName = '';
+            allFiles.forEach(f => f.pages.forEach(p => URL.revokeObjectURL(p.url)));
+            allFiles = [];
             document.getElementById('thumbnails').innerHTML = '';
             progressBar.style.width = '0%';
             progressPct.textContent = '0%';
