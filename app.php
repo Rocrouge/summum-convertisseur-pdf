@@ -315,12 +315,64 @@ if (!isset($_SESSION['summum_auth']) || $_SESSION['summum_auth'] !== true) {
             margin: 0 2px;
         }
 
+        .format-bar {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 12px;
+            padding: 18px 32px;
+            border-top: 1px solid var(--c-border);
+        }
+
+        .format-label {
+            font-size: 12px;
+            font-weight: 600;
+            letter-spacing: 0.10em;
+            text-transform: uppercase;
+            color: var(--c-muted);
+        }
+
+        .format-pills {
+            display: flex;
+            gap: 6px;
+            background: var(--c-bg);
+            border: 1.5px solid var(--c-border);
+            border-radius: 8px;
+            padding: 4px;
+        }
+
+        .format-pill {
+            padding: 6px 18px;
+            border-radius: 6px;
+            border: none;
+            background: transparent;
+            font-family: inherit;
+            font-size: 12.5px;
+            font-weight: 600;
+            letter-spacing: 0.06em;
+            color: var(--c-muted);
+            cursor: pointer;
+            transition: background var(--transition), color var(--transition), box-shadow var(--transition);
+        }
+        .format-pill:hover { color: var(--c-primary); }
+        .format-pill.active {
+            background: var(--c-accent);
+            color: #fff;
+            box-shadow: 0 2px 8px var(--c-accent-glow);
+        }
+        .format-pill:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 2px; }
+
+        .format-hint {
+            font-size: 11.5px;
+            color: var(--c-muted-light);
+        }
+
         .idle-footer {
             display: flex;
             align-items: center;
             justify-content: center;
             gap: 24px;
-            padding: 20px 32px;
+            padding: 16px 32px;
             border-top: 1px solid var(--c-border);
             background: #FAFAF8;
         }
@@ -748,6 +800,16 @@ if (!isset($_SESSION['summum_auth']) || $_SESSION['summum_auth'] !== true) {
                         </p>
                     </div>
 
+                    <!-- Format selector -->
+                    <div class="format-bar">
+                        <span class="format-label">Format de sortie</span>
+                        <div class="format-pills" role="group" aria-label="Format de sortie">
+                            <button type="button" class="format-pill active" id="pill-jpeg" onclick="setFormat('jpeg')" aria-pressed="true">JPEG</button>
+                            <button type="button" class="format-pill" id="pill-png" onclick="setFormat('png')" aria-pressed="false">PNG</button>
+                        </div>
+                        <span class="format-hint" id="format-hint">Recommandé pour les plateformes</span>
+                    </div>
+
                     <div class="idle-footer">
                         <div class="idle-stat">
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
@@ -850,6 +912,7 @@ if (!isset($_SESSION['summum_auth']) || $_SESSION['summum_auth'] !== true) {
         // allFiles: [{name, folderName, pages: [{number, blob, url, name}]}]
         let allFiles = [];
         let toastTimer = null;
+        let outputFormat = 'jpeg'; // 'jpeg' | 'png'
 
         // ── DOM refs ───────────────────────────────────────────────
         const dropZone     = document.getElementById('drop-zone');
@@ -989,9 +1052,12 @@ if (!isset($_SESSION['summum_auth']) || $_SESSION['summum_auth'] !== true) {
 
                 await page.render({ canvasContext: ctx, viewport }).promise;
 
-                const blob = await canvasToBlob(canvas, 'image/jpeg', 0.85);
+                const mime = outputFormat === 'png' ? 'image/png' : 'image/jpeg';
+                const quality = outputFormat === 'png' ? 1 : 0.85;
+                const ext  = outputFormat === 'png' ? 'png' : 'jpg';
+                const blob = await canvasToBlob(canvas, mime, quality);
                 const url  = URL.createObjectURL(blob);
-                const name = `${folderName}-page-${String(i).padStart(2, '0')}.jpg`;
+                const name = `${folderName}-page-${String(i).padStart(2, '0')}.${ext}`;
 
                 fileEntry.pages.push({ number: i, blob, url, name });
                 addThumbnail(i, totalPages, url, name);
@@ -1070,9 +1136,10 @@ if (!isset($_SESSION['summum_auth']) || $_SESSION['summum_auth'] !== true) {
                     compressionOptions: { level: 1 }
                 });
 
+                const fmt = outputFormat.toUpperCase();
                 const zipName = multiFile
-                    ? `SUMMUM-JPEG-${allFiles.length}-fichiers.zip`
-                    : `${allFiles[0].folderName}-JPEG.zip`;
+                    ? `SUMMUM-${fmt}-${allFiles.length}-fichiers.zip`
+                    : `${allFiles[0].folderName}-${fmt}.zip`;
 
                 const link = document.createElement('a');
                 link.href = URL.createObjectURL(zipBlob);
@@ -1119,6 +1186,18 @@ if (!isset($_SESSION['summum_auth']) || $_SESSION['summum_auth'] !== true) {
             toastTimer = setTimeout(() => {
                 toast.className = toast.className.replace('show', '').trim();
             }, 4000);
+        }
+
+        // ── Format selector ────────────────────────────────────────
+        function setFormat(fmt) {
+            outputFormat = fmt;
+            document.getElementById('pill-jpeg').classList.toggle('active', fmt === 'jpeg');
+            document.getElementById('pill-jpeg').setAttribute('aria-pressed', fmt === 'jpeg');
+            document.getElementById('pill-png').classList.toggle('active', fmt === 'png');
+            document.getElementById('pill-png').setAttribute('aria-pressed', fmt === 'png');
+            document.getElementById('format-hint').textContent = fmt === 'jpeg'
+                ? 'Recommandé pour les plateformes'
+                : 'Sans perte · Idéal pour plans et documents';
         }
 
         // ── Init ───────────────────────────────────────────────────
