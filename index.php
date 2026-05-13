@@ -256,7 +256,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         </form>
     </div>
 
-    <p class="footer-note">SUMMUM Immobilier · Sion, Valais</p>
+    <p class="footer-note">© <?= date('Y') ?> Eric Moreau · SUMMUM Immobilier · Sion, Valais</p>
 
     <script>
         function togglePw(btn) {

@@ -896,7 +896,7 @@ if (!isset($_SESSION['summum_auth']) || $_SESSION['summum_auth'] !== true) {
 
     <!-- ─── Footer ───────────────────────────────────────────────── -->
     <footer class="page-footer">
-        SUMMUM Immobilier · Sion, Valais · Outil interne v<?= APP_VERSION ?>
+        © <?= date('Y') ?> Eric Moreau · SUMMUM Immobilier · Sion, Valais · Outil interne v<?= APP_VERSION ?>
     </footer>
 
     <!-- ─── Hidden file input ────────────────────────────────────── -->
